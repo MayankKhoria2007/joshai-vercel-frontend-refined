@@ -116,16 +116,6 @@ function WelcomeContent() {
                 <span style={goldTextStyle}>Josh</span>{" "}
                 <span style={{ color: c.headline }}>AI</span>
               </h1>
-              <span
-                className="rounded-full px-2 py-0.5 text-[10px] font-medium tracking-wider"
-                style={{
-                  backgroundColor: c.badgeBg,
-                  border: `1px solid ${c.badgeBorder}`,
-                  color: c.badgeText,
-                }}
-              >
-                BETA
-              </span>
             </div>
           </div>
 

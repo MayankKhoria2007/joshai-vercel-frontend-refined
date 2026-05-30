@@ -59,6 +59,7 @@ const suggestions = [
 export default function ChatPage() {
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
   const [expandedTools, setExpandedTools] = useState<Set<string>>(new Set());
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -189,7 +190,7 @@ export default function ChatPage() {
   }, [input]);
 
   const handleSend = async () => {
-    if (!input.trim() || !email) return;
+    if (!input.trim() || !email || isLoading) return;
 
     const userQuery = input.trim();
     const userMessage: Message = {
@@ -201,6 +202,7 @@ export default function ChatPage() {
 
     setMessages((prev) => [...prev, userMessage]);
     setInput("");
+    setIsLoading(true);
 
     const assistantMessageId = (Date.now() + 1).toString();
     
@@ -337,7 +339,9 @@ export default function ChatPage() {
           })
         );
       }
+      setIsLoading(false);
     } catch (err: any) {
+      setIsLoading(false);
       setMessages((prev) =>
         prev.map((msg) =>
           msg.id === assistantMessageId
@@ -354,7 +358,9 @@ export default function ChatPage() {
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      handleSend();
+      if (!isLoading) {
+        handleSend();
+      }
     }
   };
 
@@ -383,106 +389,236 @@ export default function ChatPage() {
   };
 
   const renderMessageContent = (content: string) => {
-    if (content.includes("|")) {
-      const lines = content.split("\n");
-      const elements: React.ReactNode[] = [];
-      let inTable = false;
-      let tableRows: string[][] = [];
+    const lines = content.split("\n");
+    const elements: React.ReactNode[] = [];
+    
+    let inList: "none" | "bullet" | "ordered" = "none";
+    let listItems: string[] = [];
+    
+    let inTable = false;
+    let tableRows: string[][] = [];
+    
+    let inCodeBlock = false;
+    let codeLines: string[] = [];
+    let codeLanguage = "";
 
-      for (let idx = 0; idx < lines.length; idx++) {
-        const line = lines[idx].trim();
-        if (line.startsWith("|") && line.endsWith("|")) {
-          if (line.includes("---") || line.includes("===")) {
-            continue;
-          }
-          inTable = true;
-          const cols = line.split("|").map(c => c.trim()).filter((_, i, arr) => i > 0 && i < arr.length - 1);
-          tableRows.push(cols);
+    const flushList = (key: string) => {
+      if (inList === "none" || listItems.length === 0) return;
+      if (inList === "bullet") {
+        elements.push(
+          <ul key={`ul-${key}`} className="my-2 list-disc list-inside space-y-1 pl-4" style={{ color: c.assistantText }}>
+            {listItems.map((item, idx) => (
+              <li key={idx} className="text-[14px]">
+                {renderInlineText(item)}
+              </li>
+            ))}
+          </ul>
+        );
+      } else if (inList === "ordered") {
+        elements.push(
+          <ol key={`ol-${key}`} className="my-2 list-decimal list-inside space-y-1 pl-4" style={{ color: c.assistantText }}>
+            {listItems.map((item, idx) => (
+              <li key={idx} className="text-[14px]">
+                {renderInlineText(item)}
+              </li>
+            ))}
+          </ol>
+        );
+      }
+      listItems = [];
+      inList = "none";
+    };
+
+    const flushTable = (key: string) => {
+      if (!inTable || tableRows.length === 0) return;
+      const headers = tableRows[0];
+      const dataRows = tableRows.slice(1);
+      elements.push(
+        <div key={`table-${key}`} className="my-4 overflow-x-auto w-full max-w-full rounded-xl border" style={{ borderColor: c.toolBorder }}>
+          <table className="min-w-full divide-y table-auto" style={{ divideColor: c.toolBorder, backgroundColor: c.toolBg }}>
+            <thead>
+              <tr style={{ backgroundColor: c.userMsgBg }}>
+                {headers.map((h, i) => (
+                  <th key={i} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider" style={{ color: c.avatarText }}>
+                    {renderInlineText(h)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y" style={{ divideColor: c.toolBorder }}>
+              {dataRows.map((row, rowIdx) => (
+                <tr key={rowIdx} className="transition-colors hover:bg-neutral-800/10">
+                  {row.map((val, cellIdx) => (
+                    <td key={cellIdx} className="whitespace-normal px-4 py-2.5 text-[13px]" style={{ color: c.assistantText }}>
+                      {renderInlineText(val)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      tableRows = [];
+      inTable = false;
+    };
+
+    const flushCodeBlock = (key: string) => {
+      if (!inCodeBlock) return;
+      elements.push(
+        <pre
+          key={`code-${key}`}
+          className="my-3 overflow-x-auto rounded-lg border p-4 font-mono text-[13px]"
+          style={{
+            backgroundColor: c.codeBg,
+            borderColor: c.codeBorder,
+            color: c.headline,
+          }}
+        >
+          <code>{codeLines.join("\n")}</code>
+        </pre>
+      );
+      codeLines = [];
+      inCodeBlock = false;
+    };
+
+    for (let idx = 0; idx < lines.length; idx++) {
+      const line = lines[idx];
+      const trimmedLine = line.trim();
+
+      // Handle Code Block
+      if (trimmedLine.startsWith("```")) {
+        if (inCodeBlock) {
+          flushCodeBlock(`${idx}`);
         } else {
-          if (inTable && tableRows.length > 0) {
-            const headers = tableRows[0];
-            const dataRows = tableRows.slice(1);
-            elements.push(
-              <div key={`table-${idx}`} className="my-4 overflow-x-auto rounded-xl border" style={{ borderColor: c.toolBorder }}>
-                <table className="min-w-full divide-y" style={{ divideColor: c.toolBorder, backgroundColor: c.toolBg }}>
-                  <thead>
-                    <tr style={{ backgroundColor: c.userMsgBg }}>
-                      {headers.map((h, i) => (
-                        <th key={i} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider" style={{ color: c.avatarText }}>
-                          {h}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y" style={{ divideColor: c.toolBorder }}>
-                    {dataRows.map((row, rowIdx) => (
-                      <tr key={rowIdx} className="transition-colors hover:bg-neutral-800/10">
-                        {row.map((val, cellIdx) => (
-                          <td key={cellIdx} className="whitespace-normal px-4 py-2.5 text-[13px]" style={{ color: c.assistantText }}>
-                            {val}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            );
-            tableRows = [];
-            inTable = false;
-          }
-          
-          if (line) {
-            elements.push(<p key={idx} className="my-2">{renderInlineText(line)}</p>);
-          }
+          flushList(`${idx}`);
+          flushTable(`${idx}`);
+          inCodeBlock = true;
+          codeLanguage = trimmedLine.slice(3).trim();
+        }
+        continue;
+      }
+
+      if (inCodeBlock) {
+        codeLines.push(line);
+        continue;
+      }
+
+      // Handle Table
+      if (trimmedLine.startsWith("|") && trimmedLine.endsWith("|")) {
+        flushList(`${idx}`);
+        if (trimmedLine.includes("---") || trimmedLine.includes("===")) {
+          // Skip separator
+          continue;
+        }
+        inTable = true;
+        const cols = trimmedLine
+          .split("|")
+          .map((col) => col.trim())
+          .filter((_, i, arr) => i > 0 && i < arr.length - 1);
+        tableRows.push(cols);
+        continue;
+      } else {
+        if (inTable) {
+          flushTable(`${idx}`);
         }
       }
 
-      if (inTable && tableRows.length > 0) {
-        const headers = tableRows[0];
-        const dataRows = tableRows.slice(1);
-        elements.push(
-          <div key={`table-final`} className="my-4 overflow-x-auto rounded-xl border" style={{ borderColor: c.toolBorder }}>
-            <table className="min-w-full divide-y" style={{ divideColor: c.toolBorder, backgroundColor: c.toolBg }}>
-              <thead>
-                <tr style={{ backgroundColor: c.userMsgBg }}>
-                  {headers.map((h, i) => (
-                    <th key={i} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider" style={{ color: c.avatarText }}>
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y" style={{ divideColor: c.toolBorder }}>
-                {dataRows.map((row, rowIdx) => (
-                  <tr key={rowIdx} className="transition-colors hover:bg-neutral-800/10">
-                    {row.map((val, cellIdx) => (
-                      <td key={cellIdx} className="whitespace-normal px-4 py-2.5 text-[13px]" style={{ color: c.assistantText }}>
-                        {val}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        );
+      // Handle Lists
+      const bulletMatch = line.match(/^(\s*)[-*•]\s+(.*)/);
+      if (bulletMatch) {
+        if (inList === "ordered") {
+          flushList(`${idx}`);
+        }
+        inList = "bullet";
+        listItems.push(bulletMatch[2]);
+        continue;
       }
 
-      return elements;
+      const orderedMatch = line.match(/^(\s*)\d+\.\s+(.*)/);
+      if (orderedMatch) {
+        if (inList === "bullet") {
+          flushList(`${idx}`);
+        }
+        inList = "ordered";
+        listItems.push(orderedMatch[2]);
+        continue;
+      }
+
+      // Flush lists if any before block element
+      flushList(`${idx}`);
+
+      // Handle Headers & blockquotes
+      if (trimmedLine.startsWith("#### ")) {
+        elements.push(
+          <h4 key={idx} className="mt-4 mb-2 text-sm font-semibold tracking-tight" style={{ color: c.headline }}>
+            {renderInlineText(trimmedLine.slice(5))}
+          </h4>
+        );
+      } else if (trimmedLine.startsWith("### ")) {
+        elements.push(
+          <h3 key={idx} className="mt-4 mb-2 text-base font-semibold tracking-tight" style={{ color: c.headline }}>
+            {renderInlineText(trimmedLine.slice(4))}
+          </h3>
+        );
+      } else if (trimmedLine.startsWith("## ")) {
+        elements.push(
+          <h2 key={idx} className="mt-5 mb-2.5 text-lg font-semibold tracking-tight" style={{ color: c.headline }}>
+            {renderInlineText(trimmedLine.slice(3))}
+          </h2>
+        );
+      } else if (trimmedLine.startsWith("# ")) {
+        elements.push(
+          <h1 key={idx} className="mt-6 mb-3 text-xl font-bold tracking-tight" style={{ color: c.headline }}>
+            {renderInlineText(trimmedLine.slice(2))}
+          </h1>
+        );
+      } else if (trimmedLine.startsWith("> ")) {
+        elements.push(
+          <blockquote
+            key={idx}
+            className="my-3 border-l-4 pl-4 italic text-[14px]"
+            style={{ borderColor: c.toolBorder, color: c.toolText }}
+          >
+            {renderInlineText(trimmedLine.slice(2))}
+          </blockquote>
+        );
+      } else if (trimmedLine) {
+        elements.push(
+          <p key={idx} className="my-2.5 text-[14px]" style={{ lineHeight: 1.6 }}>
+            {renderInlineText(line)}
+          </p>
+        );
+      } else {
+        elements.push(<div key={idx} className="h-2" />);
+      }
     }
 
-    return renderInlineText(content);
+    flushList("final");
+    flushTable("final");
+    flushCodeBlock("final");
+
+    return elements;
   };
 
   const renderInlineText = (text: string) => {
-    const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+    const parts = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\([^)]+\)|https?:\/\/[^\s()<>]+|<br\s*\/?>)/gi);
     return parts.map((part, i) => {
+      if (part.toLowerCase().match(/^<br\s*\/?>$/)) {
+        return <br key={i} />;
+      }
       if (part.startsWith("**") && part.endsWith("**")) {
         return (
           <strong key={i} style={{ color: c.headline, fontWeight: 600 }}>
             {part.slice(2, -2)}
           </strong>
+        );
+      }
+      if (part.startsWith("*") && part.endsWith("*")) {
+        return (
+          <em key={i} style={{ color: c.headline }}>
+            {part.slice(1, -1)}
+          </em>
         );
       }
       if (part.startsWith("`") && part.endsWith("`")) {
@@ -497,6 +633,37 @@ export default function ChatPage() {
           >
             {part.slice(1, -1)}
           </code>
+        );
+      }
+      if (part.startsWith("[") && part.includes("](")) {
+        const linkMatch = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+        if (linkMatch) {
+          return (
+            <a
+              key={i}
+              href={linkMatch[2]}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:underline font-medium"
+              style={{ color: c.avatarText }}
+            >
+              {linkMatch[1]}
+            </a>
+          );
+        }
+      }
+      if (part.startsWith("http://") || part.startsWith("https://")) {
+        return (
+          <a
+            key={i}
+            href={part}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:underline font-medium"
+            style={{ color: c.avatarText }}
+          >
+            {part}
+          </a>
         );
       }
       return part;
@@ -524,37 +691,7 @@ export default function ChatPage() {
                 <span style={goldTextStyle}>Josh</span>{" "}
                 <span style={{ color: c.headline }}>AI</span>
               </h1>
-              <span
-                className="rounded-full px-2 py-0.5 text-[9px] font-medium tracking-wider"
-                style={{
-                  backgroundColor: c.badgeBg,
-                  border: `1px solid ${c.badgeBorder}`,
-                  color: c.badgeText,
-                }}
-              >
-                BETA
-              </span>
             </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <div
-              className="flex h-8 w-8 items-center justify-center rounded-full text-[13px] font-semibold"
-              style={{
-                backgroundColor: c.avatarBg,
-                border: `1px solid ${c.avatarBorder}`,
-                color: c.avatarText,
-              }}
-            >
-              {getInitials()}
-            </div>
-            <button
-              aria-label="Settings"
-              className="flex h-8 w-8 items-center justify-center transition-colors hover:opacity-80"
-              style={{ color: c.toolText }}
-            >
-              <Settings className="h-[18px] w-[18px]" />
-            </button>
           </div>
         </nav>
 
@@ -649,75 +786,81 @@ export default function ChatPage() {
                         </span>
                       </div>
                     ) : (
-                      <div className="flex flex-col items-start">
+                      <div className="flex flex-col items-start w-full">
                         {/* Tool calls */}
-                        {msg.toolCalls?.map((tool) => (
-                          <div
-                            key={tool.id}
-                            className="mb-3 w-full overflow-hidden rounded-lg"
-                            style={{
-                              backgroundColor: c.toolBg,
-                              border: `1px solid ${c.toolBorder}`,
-                            }}
-                          >
-                            <button
-                              onClick={() => toggleToolExpanded(tool.id)}
-                              className="flex w-full items-center justify-between px-3.5 py-2"
+                        {(() => {
+                          const latestTool = msg.toolCalls && msg.toolCalls.length > 0
+                            ? msg.toolCalls[msg.toolCalls.length - 1]
+                            : null;
+                          if (!latestTool) return null;
+                          return (
+                            <div
+                              key={latestTool.id}
+                              className="mb-3 w-full overflow-hidden rounded-lg"
+                              style={{
+                                backgroundColor: c.toolBg,
+                                border: `1px solid ${c.toolBorder}`,
+                              }}
                             >
-                              <div className="flex items-center gap-2">
-                                {tool.status === "running" ? (
-                                  <Loader2
-                                    size={14}
-                                    className="animate-spin"
-                                    style={{ color: c.sparkGold }}
-                                  />
-                                ) : (
-                                  <ChevronRight
-                                    size={14}
-                                    style={{ color: c.toolCompleteText }}
-                                  />
-                                )}
-                                <span
-                                  className="text-[13px]"
+                              <button
+                                onClick={() => toggleToolExpanded(latestTool.id)}
+                                className="flex w-full items-center justify-between px-3.5 py-2"
+                              >
+                                <div className="flex items-center gap-2">
+                                  {latestTool.status === "running" ? (
+                                    <Loader2
+                                      size={14}
+                                      className="animate-spin"
+                                      style={{ color: c.sparkGold }}
+                                    />
+                                  ) : (
+                                    <ChevronRight
+                                      size={14}
+                                      style={{ color: c.toolCompleteText }}
+                                    />
+                                  )}
+                                  <span
+                                    className="text-[13px]"
+                                    style={{
+                                      color:
+                                        latestTool.status === "running"
+                                          ? c.toolText
+                                          : c.toolCompleteText,
+                                    }}
+                                  >
+                                    {latestTool.name}
+                                  </span>
+                                </div>
+                                <ChevronDown
+                                  size={14}
                                   style={{
-                                    color:
-                                      tool.status === "running"
-                                        ? c.toolText
-                                        : c.toolCompleteText,
+                                    color: c.toolCompleteText,
+                                    transform: expandedTools.has(latestTool.id)
+                                      ? "rotate(180deg)"
+                                      : "rotate(0deg)",
+                                    transition: "transform 150ms",
+                                  }}
+                                />
+                              </button>
+                              {expandedTools.has(latestTool.id) && latestTool.output && (
+                                <div
+                                  className="px-3.5 py-3 font-mono text-[12px] overflow-x-auto"
+                                  style={{
+                                    backgroundColor: c.toolExpandedBg,
+                                    borderTop: `1px solid ${c.toolBorder}`,
+                                    color: c.toolCompleteText,
                                   }}
                                 >
-                                  {tool.name}
-                                </span>
-                              </div>
-                              <ChevronDown
-                                size={14}
-                                style={{
-                                  color: c.toolCompleteText,
-                                  transform: expandedTools.has(tool.id)
-                                    ? "rotate(180deg)"
-                                    : "rotate(0deg)",
-                                  transition: "transform 150ms",
-                                }}
-                              />
-                            </button>
-                            {expandedTools.has(tool.id) && tool.output && (
-                              <div
-                                className="px-3.5 py-3 font-mono text-[12px]"
-                                style={{
-                                  backgroundColor: c.toolExpandedBg,
-                                  borderTop: `1px solid ${c.toolBorder}`,
-                                  color: c.toolCompleteText,
-                                }}
-                              >
-                                {tool.output}
-                              </div>
-                            )}
-                          </div>
-                        ))}
+                                  {latestTool.output}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
 
                         {/* Assistant message */}
                         {msg.content && (
-                          <div className="flex max-w-[85%] gap-3">
+                          <div className="flex max-w-[85%] gap-3 w-full">
                             <Sparkles
                               size={20}
                               className="mt-0.5 shrink-0"
@@ -725,7 +868,7 @@ export default function ChatPage() {
                               strokeWidth={2}
                             />
                             <div
-                              className="whitespace-pre-wrap text-[14px]"
+                              className="text-[14px] flex-1 min-w-0"
                               style={{ color: c.assistantText, lineHeight: 1.75 }}
                             >
                               {renderMessageContent(msg.content)}
@@ -763,9 +906,12 @@ export default function ChatPage() {
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Message Josh AI..."
+                placeholder={isLoading ? "Generating response..." : "Message Josh AI..."}
+                disabled={isLoading}
                 rows={1}
-                className="max-h-36 w-full resize-none bg-transparent py-3.5 pl-4 pr-14 text-[14px] outline-none"
+                className={`max-h-36 w-full resize-none bg-transparent py-3.5 pl-4 pr-14 text-[14px] outline-none ${
+                  isLoading ? "opacity-50 cursor-not-allowed" : ""
+                }`}
                 style={{ color: c.inputText, lineHeight: 1.5 }}
                 onFocus={(e) => {
                   const parent = e.currentTarget.parentElement;
@@ -778,18 +924,18 @@ export default function ChatPage() {
               />
               <button
                 onClick={handleSend}
-                disabled={!input.trim()}
+                disabled={isLoading || !input.trim()}
                 className="absolute bottom-2.5 right-2.5 flex h-[34px] w-[34px] items-center justify-center rounded-full transition-all"
                 style={{
-                  background: input.trim() ? c.sendBtnActive : c.sendBtnInactive,
-                  border: input.trim() ? "none" : `1px solid ${c.sendBtnInactiveBorder}`,
+                  background: (input.trim() && !isLoading) ? c.sendBtnActive : c.sendBtnInactive,
+                  border: (input.trim() && !isLoading) ? "none" : `1px solid ${c.sendBtnInactiveBorder}`,
                 }}
               >
                 <ArrowUp
                   size={16}
                   strokeWidth={2.5}
                   style={{
-                    color: input.trim() ? c.sendIconActive : c.sendIconInactive,
+                    color: (input.trim() && !isLoading) ? c.sendIconActive : c.sendIconInactive,
                   }}
                 />
               </button>

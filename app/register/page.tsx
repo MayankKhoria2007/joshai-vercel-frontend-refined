@@ -35,6 +35,7 @@ export default function RegisterPage() {
   const [jeeMainRank, setJeeMainRank] = useState("");
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -87,30 +88,58 @@ export default function RegisterPage() {
     color: "transparent",
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!fullName.trim() || !email.trim() || !category || !gender || !jeeAdvancedRank.trim()) {
       setError("Please fill in all required fields.");
       return;
     }
     setError(null);
+    setLoading(true);
 
-    // Save registration parameters to localStorage
-    localStorage.setItem("josh_ai_email", email.trim().toLowerCase());
-    localStorage.setItem("josh_ai_name", fullName.trim());
-    localStorage.setItem("josh_ai_category", category);
-    localStorage.setItem("josh_ai_gender", gender);
-    localStorage.setItem("josh_ai_adv_rank", jeeAdvancedRank.trim());
-    localStorage.setItem("josh_ai_mains_rank", jeeMainRank.trim() || "0");
+    try {
+      // Check if user already exists
+      const response = await fetch("https://josh-ai-backend.agreeablefield-8d06811c.centralindia.azurecontainerapps.io/check-user", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ email: email.trim().toLowerCase() }),
+      });
 
-    const params = new URLSearchParams({
-      email: email.trim().toLowerCase(),
-      name: fullName.trim(),
-      category: category,
-      gender: gender,
-      advancedRank: jeeAdvancedRank.trim(),
-      mainRank: jeeMainRank.trim(),
-    });
-    window.location.href = `/welcome?${params.toString()}`;
+      if (!response.ok) {
+        throw new Error("Failed to verify email. Please try again.");
+      }
+
+      const data = await response.json();
+
+      // Save registration parameters to localStorage
+      localStorage.setItem("josh_ai_email", email.trim().toLowerCase());
+      localStorage.setItem("josh_ai_name", fullName.trim());
+      localStorage.setItem("josh_ai_category", category);
+      localStorage.setItem("josh_ai_gender", gender);
+      localStorage.setItem("josh_ai_adv_rank", jeeAdvancedRank.trim());
+      localStorage.setItem("josh_ai_mains_rank", jeeMainRank.trim() || "0");
+
+      if (data.exists) {
+        // Already exists, go directly to chat page
+        window.location.href = "/chat";
+      } else {
+        // New user, go to welcome page
+        const params = new URLSearchParams({
+          email: email.trim().toLowerCase(),
+          name: fullName.trim(),
+          category: category,
+          gender: gender,
+          advancedRank: jeeAdvancedRank.trim(),
+          mainRank: jeeMainRank.trim(),
+        });
+        window.location.href = `/welcome?${params.toString()}`;
+      }
+    } catch (err: any) {
+      setError(err.message || "An unexpected error occurred.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -413,6 +442,7 @@ export default function RegisterPage() {
             {/* Submit */}
             <button
               onClick={handleSubmit}
+              disabled={loading}
               className="mt-5 flex w-full items-center justify-center gap-1.5 text-[15px] transition-all"
               style={{
                 background:
@@ -421,17 +451,23 @@ export default function RegisterPage() {
                 padding: "13px",
                 color: "#1A1210",
                 fontWeight: 700,
+                opacity: loading ? 0.7 : 1,
+                cursor: loading ? "not-allowed" : "pointer",
               }}
-              onMouseEnter={(e) =>
-                (e.currentTarget.style.background =
-                  "linear-gradient(135deg, #F0B535 0%, #D4962E 50%, #C28528 100%)")
-              }
-              onMouseLeave={(e) =>
-                (e.currentTarget.style.background =
-                  "linear-gradient(135deg, #E8A830 0%, #C8892A 50%, #B87820 100%)")
-              }
+              onMouseEnter={(e) => {
+                if (!loading) {
+                  e.currentTarget.style.background =
+                    "linear-gradient(135deg, #F0B535 0%, #D4962E 50%, #C28528 100%)";
+                }
+              }}
+              onMouseLeave={(e) => {
+                if (!loading) {
+                  e.currentTarget.style.background =
+                    "linear-gradient(135deg, #E8A830 0%, #C8892A 50%, #B87820 100%)";
+                }
+              }}
             >
-              {"Create Account →"}
+              {loading ? "Checking details..." : "Create Account →"}
             </button>
 
             <style>{`input::placeholder { color: ${c.inputPlaceholder}; }`}</style>

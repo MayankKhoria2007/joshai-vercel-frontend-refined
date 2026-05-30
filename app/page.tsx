@@ -72,8 +72,8 @@ export default function SignInPage() {
         localStorage.setItem("josh_ai_email", email.trim().toLowerCase());
         router.push("/chat");
       } else {
-        // User does not exist, show warning/option to register
-        setNotRegistered(true);
+        // User does not exist, go directly to register page
+        router.push(`/register?email=${encodeURIComponent(email.trim().toLowerCase())}`);
       }
     } catch (err: any) {
       setError(err.message || "An unexpected error occurred.");
@@ -150,16 +150,6 @@ export default function SignInPage() {
                   <span style={goldTextStyle}>Josh</span>{" "}
                   <span style={{ color: c.headline }}>AI</span>
                 </h1>
-                <span
-                  className="rounded-full px-2 py-0.5 text-[10px] font-medium tracking-wider"
-                  style={{
-                    backgroundColor: c.badgeBg,
-                    border: `1px solid ${c.badgeBorder}`,
-                    color: c.badgeText,
-                  }}
-                >
-                  BETA
-                </span>
               </div>
             </div>
 
