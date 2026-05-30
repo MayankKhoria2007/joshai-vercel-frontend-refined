@@ -524,6 +524,47 @@ export default function ChatPage() {
         }
       }
 
+      // Handle HTML Lists (<ul>, <ol>, <li>)
+      const hasUl = /<ul\b/i.test(trimmedLine);
+      const hasOl = /<ol\b/i.test(trimmedLine);
+      const hasCloseUl = /<\/ul>/i.test(trimmedLine);
+      const hasCloseOl = /<\/ol>/i.test(trimmedLine);
+      const liMatches = [...trimmedLine.matchAll(/<li\b[^>]*>(.*?)<\/li>/gi)];
+
+      if (hasUl || hasOl || liMatches.length > 0 || hasCloseUl || hasCloseOl) {
+        if (hasUl) {
+          flushList(`${idx}`);
+          flushTable(`${idx}`);
+          inList = "bullet";
+        } else if (hasOl) {
+          flushList(`${idx}`);
+          flushTable(`${idx}`);
+          inList = "ordered";
+        }
+
+        if (liMatches.length > 0) {
+          if (inList === "none") {
+            inList = "bullet";
+          }
+          liMatches.forEach((m) => {
+            listItems.push(m[1]);
+          });
+        } else {
+          const openLiMatch = trimmedLine.match(/<li\b[^>]*>(.*)/i);
+          if (openLiMatch) {
+            if (inList === "none") {
+              inList = "bullet";
+            }
+            listItems.push(openLiMatch[1].replace(/<\/li>/i, ""));
+          }
+        }
+
+        if (hasCloseUl || hasCloseOl) {
+          flushList(`${idx}-close`);
+        }
+        continue;
+      }
+
       // Handle Lists
       const bulletMatch = line.match(/^(\s*)[-*•]\s+(.*)/);
       if (bulletMatch) {
